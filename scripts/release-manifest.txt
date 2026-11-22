@@ -21,9 +21,11 @@ includes/jet-submission-mail.php
 includes/jet-financial-rules.php
 includes/jet-financial-order.php
 includes/jet-verified-offer.php
+includes/jet-cart-blocks.php
 js/jet_admin.js
 js/jetcredit_product.js
 js/jetcredit_cart.js
+js/jetcredit_cart_blocks.js
 js/jetcredit_checkout.js
 js/jetcredit_offers.js
 js/jetcredit_blocks.js

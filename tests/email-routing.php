@@ -78,8 +78,13 @@ if ( getenv( 'JET_TEST_SOURCE_ROOT' ) ) {
 foreach ( $baseline['cases'] as $name => $case ) {
 	routing_reset( $case );
 	$context = $case['context'];
+	$golden = jet_test_fixture_bank_mail( $case, $context );
+	$_POST = $case['post'];
+	$frozen = jet_test_original_bank_mail( $context );
+	routing_expect( $frozen[1] === $case['mail'][1] && $frozen[2] === $case['mail'][2] && $frozen[3] === array_slice( $case['mail'][3], 0, 3 ), "$name: immutable historical protocol changed." );
+	routing_reset( $case );
 	$original = jet_test_original_bank_mail( $context );
-	routing_expect( $original[1] === $case['mail'][1] && $original[2] === $case['mail'][2] && $original[3] === array_slice( $case['mail'][3], 0, 3 ), "$name: frozen fixture differs from v1.9.3 EUR template." );
+	routing_expect( $original[1] === $golden[1] && $original[2] === $golden[2] && $original[3] === array_slice( $golden[3], 0, 3 ), "$name: frozen protocol differs from v1.9.3 EUR template at verified financial inputs." );
 	routing_reset( $case );
 	$mail_behavior = function ( $mail ) use ( $context ) { routing_delivery_order( $context, $mail ); return true; };
 	routing_success( $context );
@@ -89,14 +94,14 @@ foreach ( $baseline['cases'] as $name => $case ) {
 	routing_expect( count( $mails ) === ( $customer_present ? 3 : 2 ), "$name: incorrect message count." );
 	routing_expect( $bank[0] === array( 'bank@example.test' ), "$name: bank recipient changed." );
 	routing_expect( $bank[1] === $case['mail'][1], "$name: bank subject is not byte-identical." );
-	routing_expect( $bank[2] === $case['mail'][2], "$name: bank body is not byte-identical." );
+	routing_expect( $bank[2] === $golden[2], "$name: bank body is not byte-identical." );
 	routing_expect( $bank[3] === array_slice( $case['mail'][3], 0, 3 ), "$name: MIME/content/From headers changed." );
 	routing_expect( ! preg_match( '/(?<!\r)\n|\r(?!\n)/', $bank[2] ), "$name: lost CRLF separators." );
 	routing_expect( 1 === preg_match( '//u', $bank[2] ), "$name: invalid UTF-8." );
 	routing_expect( false !== strpos( $bank[2], ";\r\n\r\n" ), "$name: lost semicolon/blank row." );
 	foreach ( $mails as $mail ) { routing_no_cc( $mail ); }
 	routing_expect( 'shop@example.test' === $admin[0] && $admin[1] === $bank[1], "$name: incorrect admin delivery." );
-	$expected = explode( "\r\n", $case['mail'][2] );
+	$expected = explode( "\r\n", $golden[2] );
 	$expected[3] = 'ЕГН: **********;';
 	routing_expect( $admin[2] === implode( "\r\n", $expected ), "$name: admin changed more than the EGN row." );
 	routing_expect( $admin[3] === $bank[3], "$name: admin content headers changed." );

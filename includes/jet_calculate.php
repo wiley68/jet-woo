@@ -52,8 +52,29 @@
 			if ( 'product' !== $context ) { jet_refresh_financial_cart(); }
 			$source = jet_offer_source( $context, $selection );
 			if ( isset( $_POST['jet_expected_amount'] ) ) { jet_assert_financial_amount( $_POST['jet_expected_amount'], $source['amount'] ); }
+			if ( 'cart' === $context && array_key_exists( 'jet_cart_discovery', $_POST ) ) {
+				if ( '1' !== $_POST['jet_cart_discovery'] ) { throw new Jet_Financial_Validation_Exception( 'invalid_offer_context' ); }
+				wp_send_json( array( 'success' => 'success', 'jet_schemes' => jet_cart_initial_schemes( $source ), 'jet_priceall' => $source['amount'], 'jet_allowed_terms' => jet_allowed_financing_terms( $source['amount'] ) ) );
+			}
+			$guarded_cart = 'cart' === $context && array_key_exists( 'jet_expected_source', $_POST );
+			if ( $guarded_cart && ( ! is_string( $_POST['jet_expected_source'] ) || ! hash_equals( jet_cart_source_fingerprint( $source ), $_POST['jet_expected_source'] ) ) ) {
+				throw new Jet_Financial_Validation_Exception( 'stale_cart_source' );
+			}
 			$initial = jet_financial_money( $_POST['jet_parva'] ?? 0 );
-			$term = jet_financial_positive_integer( ! empty( $_POST['jet_vnoski'] ) ? $_POST['jet_vnoski'] : jet_initial_financing_term( $source['amount'], get_option( 'jet_vnoski_default' ) ) );
+			if ( array_key_exists( 'jet_blocks_initial', $_POST ) ) {
+				if ( 'checkout_blocks' !== $context || '1' !== $_POST['jet_blocks_initial'] || 0.0 !== $initial ) {
+					throw new Jet_Financial_Validation_Exception( 'invalid_offer_context' );
+				}
+				// Blocks settings outlive Cart updates; discover only before an explicit client choice.
+				$scheme = jet_resolve_initial_source_financing( $source, 0, jet_initial_financing_term( $source['amount'], get_option( 'jet_vnoski_default' ) ), $card, $context );
+				if ( ! $scheme['valid'] ) { throw new Jet_Financial_Validation_Exception( $scheme['constraint'] ?? $scheme['reason'] ); }
+				$term = $scheme['calculation']['jet_vnoski'];
+			} elseif ( 'product' !== $context && array_key_exists( 'jet_vnoski', $_POST ) && '' !== $_POST['jet_vnoski'] ) {
+				// An explicit invalid Basket term (including zero) must not become the default.
+				$term = jet_financial_positive_integer( $_POST['jet_vnoski'] );
+			} else {
+				$term = jet_financial_positive_integer( ! empty( $_POST['jet_vnoski'] ) ? $_POST['jet_vnoski'] : jet_initial_financing_term( $source['amount'], get_option( 'jet_vnoski_default' ) ) );
+			}
 			$calculation = jet_calculate_source_financing( $source, $initial, $term, $card, $context, false );
 			$eligible = jet_installment_meets_minimum( $calculation['jet_vnoska'] );
 			jet_ensure_offer_session();
@@ -62,7 +83,7 @@
 			$json = array(
 				'success' => 'success', 'jet_eligible' => $eligible,
 				'jet_context' => $context, 'jet_card' => $card ? '1' : '0',
-				'jet_offer' => $eligible ? jet_create_verified_offer( $context, $selection, $initial, $term, $card, $id ) : '',
+				'jet_offer' => $eligible ? jet_create_verified_offer( $context, $selection, $initial, $term, $card, $id, $guarded_cart ? $source : null ) : '',
 				'jet_expires' => time() + 30 * MINUTE_IN_SECONDS,
 				'jet_allowed_terms' => jet_allowed_financing_terms( $source['amount'] ),
 				'nonce' => wp_create_nonce( 'jet_nonce' ),

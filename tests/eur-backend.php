@@ -21,7 +21,7 @@ function eur_payload( $context, $scheme = false ) {
 	$checkout = 0 === strpos( $context, 'checkout' );
 	$card = 'checkout_card' === $context || ( ! $checkout && $scheme );
 	$source = 'product' === $context ? jet_product_financial_source( 42, 0, 1 ) : jet_cart_financial_source();
-	$calculation = jet_calculate_source_financing( $source, 0, 12, $card, $context );
+	$calculation = jet_calculate_source_financing( $source, 0, 12, $card, $checkout ? 'checkout_classic' : $context );
 	$data = array( 'security' => 'valid', 'jet_lname' => '', 'jet_submission_id' => str_repeat( 'a', 32 ), 'jet_product_id' => '42', 'jet_variation_id' => '0', 'jet_quantity' => '1', 'jet_card' => $card ? '1' : '0', 'jet_name' => 'Synthetic', 'jet_lastname' => 'Applicant', 'jet_egn' => 'synthetic', 'jet_phone' => 'synthetic', 'jet_email' => 'synthetic@example.test' );
 	foreach ( $calculation as $key => $value ) {
 		$key = $checkout && $card ? str_replace( 'jet_', 'jet_card_', $key ) : $key;

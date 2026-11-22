@@ -96,8 +96,8 @@
 		if (code === 'stale_financial_values' || code === 'stale_financial_products') return 'Цената или избраните опции не могат да бъдат потвърдени. Преизчислете или се свържете с магазина.';
 		return 'Няма актуална потвърдена оферта. Моля, преизчислете условията.';
 	};
-	const popupLoading = (loading) => {
-		const popup = $('#jet-product-popup-container');
+	const popupLoading = (loading, root = '#jet-product-popup-container') => {
+		const popup = $(root);
 		if (loading && !popup.find('.jet_offer_loader').length) {
 			const content = popup.find('.modalpayment-content_jet').first();
 			$('<div>', { class: 'jet_offer_loader', role: 'status', 'aria-live': 'polite' })
@@ -118,5 +118,57 @@
 		const number = Number(text);
 		return text && Number.isFinite(number) ? number.toFixed(2) : null;
 	};
-	window.JetCreditOffers = { Client, fields, terms, money, message, popupLoading, id, decimalFromText };
+	let activeInformation = null;
+	const informationDialog = ({ id, overlay = null, returnFocus = null, onClose = null }) => {
+		if (activeInformation) activeInformation.close(false);
+		const previousFocus = document.activeElement;
+		const ownsOverlay = !overlay;
+		const backdrop = overlay || document.createElement('div');
+		if (ownsOverlay) {
+			backdrop.id = id + '_overlay';
+			$(backdrop).attr({ 'aria-hidden': 'true' }).css({ position: 'fixed', inset: '0', background: 'rgba(0,0,0,0.45)' });
+			backdrop.style.setProperty('z-index', '2147483646', 'important');
+			document.body.appendChild(backdrop);
+		}
+		backdrop.classList.add('show');
+		const box = $('<div>', { id, role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': id + '_title', 'aria-describedby': id + '_text ' + id + '_hint' })
+			.css({ position: 'fixed', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', backgroundColor: '#fff', padding: '20px', borderRadius: '5px',
+				boxShadow: '0 0 10px rgba(0,0,0,0.1)', width: '420px', maxWidth: 'calc(100vw - 32px)', maxHeight: 'calc(100vh - 32px)', boxSizing: 'border-box', overflow: 'auto', textAlign: 'center', fontFamily: '"Roboto Condensed", sans-serif', color: '#14532d' });
+		box[0].style.setProperty('z-index', '2147483647', 'important');
+		box.append($('<h3>', { id: id + '_title', text: 'Информация', css: { margin: '0 0 16px', fontSize: '20px' } }));
+		box.append($('<p>', { id: id + '_text', text: 'За избраните условия продуктите в количката не могат да бъдат закупени заедно на изплащане. Моля, изберете друг срок или условия.' }));
+		box.append($('<p>', { id: id + '_hint', text: 'Ако желаете, можете да закупите на изплащане всеки продукт поотделно.' }));
+		const button = $('<button>', { type: 'button', text: 'Добре', css: { fontFamily: '"Roboto Condensed", sans-serif', fontWeight: '500', marginTop: '20px', padding: '10px 20px', border: 'none', backgroundColor: '#166534', color: '#fff', borderRadius: '3px', cursor: 'pointer' } });
+		box.append(button).appendTo(document.body);
+		let closed = false;
+		const events = ['click', 'dblclick', 'auxclick', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'touchmove', 'keydown', 'keyup', 'keypress', 'focusin', 'submit', 'contextmenu', 'wheel', 'dragstart', 'drop'];
+		const close = (restoreFocus = true) => {
+			if (closed) return;
+			closed = true;
+			for (const type of events) window.removeEventListener(type, guard, true);
+			box.remove();
+			if (ownsOverlay) backdrop.remove(); else backdrop.classList.remove('show');
+			activeInformation = null;
+			if (onClose) onClose();
+			const target = typeof returnFocus === 'function' ? returnFocus() : returnFocus || previousFocus;
+			if (restoreFocus && target && target.isConnected) target.focus();
+		};
+		const guard = (event) => {
+			if (closed) return;
+			if (event.type === 'keydown' && (event.key === 'Escape' || event.key === 'Tab')) {
+				event.preventDefault(); event.stopImmediatePropagation();
+				if (event.key === 'Escape') close(); else button[0].focus();
+			} else if (!box[0].contains(event.target)) {
+				if (event.cancelable) event.preventDefault();
+				event.stopImmediatePropagation();
+				if (event.type === 'focusin') button[0].focus();
+			}
+		};
+		for (const type of events) window.addEventListener(type, guard, { capture: true, passive: false });
+		button.on('click', () => close());
+		activeInformation = { element: box[0], close };
+		button[0].focus();
+		return activeInformation;
+	};
+	window.JetCreditOffers = { Client, fields, terms, money, message, popupLoading, id, decimalFromText, informationDialog };
 })(window, jQuery);

@@ -29,7 +29,7 @@ function eur_concurrent_wait( $path ) {
 foreach ( array( 'product', 'cart', 'checkout_classic', 'checkout_card' ) as $context ) {
 	eur_reset();
 	$card = 'checkout_card' === $context; $checkout = 0 === strpos( $context, 'checkout' );
-	$calculation = jet_calculate_source_financing( jet_cart_financial_source(), 0, 12, $card, $context );
+	$calculation = jet_calculate_source_financing( jet_cart_financial_source(), 0, 12, $card, $checkout ? 'checkout_classic' : $context );
 	$_POST = array( 'security' => 'valid', 'jet_lname' => '', 'jet_product_id' => '42', 'jet_variation_id' => '0', 'jet_quantity' => '1', 'jet_submission_id' => str_repeat( 'c', 32 ), 'jet_card' => '0', 'jet_email' => 'synthetic@example.test' );
 	foreach ( $calculation as $key => $value ) {
 		$name = ( $card ? str_replace( 'jet_', 'jet_card_', $key ) : $key ) . ( $checkout ? '_input' : '' );

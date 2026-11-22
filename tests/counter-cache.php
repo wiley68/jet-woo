@@ -1,8 +1,9 @@
 <?php
 /** Actual WP Options API/object cache against one in-memory counter, no WP bootstrap. */
 error_reporting( E_ALL );
+require_once __DIR__ . '/source-paths.php';
 define( 'ARRAY_A', 'ARRAY_A' );
-define( 'ABSPATH', dirname( __DIR__, 4 ) . '/' );
+define( 'ABSPATH', dirname( jet_test_source_file( 'wp', 'wp-includes/plugin.php' ), 2 ) . '/' );
 define( 'WPINC', 'wp-includes' );
 function is_multisite() { return false; }
 function wp_installing() { return false; }
@@ -11,9 +12,9 @@ function wp_suspend_cache_addition() { return false; }
 function maybe_unserialize( $value ) { return $value; }
 function esc_sql( $value ) { return $value; }
 function _doing_it_wrong( ...$args ) { throw new RuntimeException( 'Unexpected WP cache operation.' ); }
-require dirname( __DIR__, 4 ) . '/wp-includes/plugin.php';
-require dirname( __DIR__, 4 ) . '/wp-includes/cache.php';
-require dirname( __DIR__, 4 ) . '/wp-includes/option.php';
+require jet_test_source_file( 'wp', 'wp-includes/plugin.php' );
+require jet_test_source_file( 'wp', 'wp-includes/cache.php' );
+require jet_test_source_file( 'wp', 'wp-includes/option.php' );
 require __DIR__ . '/counter-double.php';
 require dirname( __DIR__ ) . '/includes/jet-submission-mail.php';
 class JetCacheCounterDatabase {

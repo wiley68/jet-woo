@@ -46,7 +46,7 @@ final class Jet_Card_Payment_Gateway_Blocks extends AbstractPaymentMethodType {
 	 * @return bool
 	 */
 	public function is_active() {
-		return $this->gateway->is_available();
+		return $this->gateway && method_exists( $this->gateway, 'is_available' ) ? $this->gateway->is_available() : false;
 	}
 
 	/**
@@ -79,7 +79,11 @@ final class Jet_Card_Payment_Gateway_Blocks extends AbstractPaymentMethodType {
 	 * @return array<string, mixed>
 	 */
 	public function get_payment_method_data() {
-		try { jet_require_eur_context(); } catch ( Jet_Financial_Validation_Exception $error ) { return array(); }
+		try {
+			if ( ! $this->is_active() ) { return array(); }
+			$scheme = jet_checkout_initial_scheme( true );
+			if ( ! $scheme['valid'] ) { return array(); }
+		} catch ( Jet_Financial_Validation_Exception $error ) { return array(); }
 		global $woocommerce;
 		if ( null === $woocommerce->cart ) {
 			return array();
@@ -88,8 +92,7 @@ final class Jet_Card_Payment_Gateway_Blocks extends AbstractPaymentMethodType {
 
 		$jet_sign = 'евро';
 
-		$jet_initial_term_threshold = JET_INITIAL_TERM_THRESHOLD_EUR;
-		$jet_vnoski      = ( $jet_price < $jet_initial_term_threshold ) ? '9' : get_option( 'jet_vnoski_default' );
+		$jet_vnoski      = (string) $scheme['calculation']['jet_vnoski'];
 		$jet_products    = '';
 		$jet_products_qt = '';
 		$jet_products_pr = '';

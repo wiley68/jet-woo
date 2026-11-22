@@ -72,14 +72,15 @@ class ReleaseBuilder(unittest.TestCase):
     def commit(self):
         git(self.repo, 'add', '-A'); git(self.repo, 'commit', '-qm', 'Synthetic case')
 
-    def build(self, *args, success=True, env=None, output=None):
+    def build(self, *args, success=True, env=None, output=None, preserve_output=False):
         result = subprocess.run(['bash', str(self.repo / 'scripts/build-release.sh'), '--output-dir', str(output or self.out), *args],
                                 cwd=self.temp.name, env=dict(ENV, **(env or {})), text=True, capture_output=True, timeout=45)
         if success:
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         else:
             self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertFalse(list(self.out.glob('*.zip')))
+            if not preserve_output:
+                self.assertFalse(list(self.out.glob('*.zip')))
         return result
 
     def test_filename_version_root_content_and_exclusions(self):
@@ -88,7 +89,7 @@ class ReleaseBuilder(unittest.TestCase):
         self.assertTrue(archive.is_file())
         with zipfile.ZipFile(archive) as bundle:
             self.assertEqual(bundle.namelist(), ['jetcredit/' + name for name in sorted(MANIFEST)])
-            self.assertEqual(len(bundle.namelist()), 42)
+            self.assertEqual(len(bundle.namelist()), len(MANIFEST))
             for name in MANIFEST:
                 self.assertEqual(bundle.read('jetcredit/' + name), (self.repo / name).read_bytes())
         self.assertIn('Source commit: ' + self.initial, result.stdout)
@@ -187,6 +188,72 @@ class ReleaseBuilder(unittest.TestCase):
 
     def test_duplicate_zip_entry_rejected(self):
         self.build(env=self.zip_interceptor('duplicate'), success=False)
+
+    def test_local_working_tree_contents_replacement_and_repeatability(self):
+        self.build()
+        version_files(self.repo, '10.12.3')
+        runtime = self.repo / 'includes/functions.php'
+        runtime.write_text('<?php\n// Edited runtime.\n')
+        (self.repo / 'includes/new-runtime.php').write_text('<?php\n// Explicit new runtime.\n')
+        (self.repo / 'includes/unlisted.php').write_text('<?php\n// Unlisted developer file.\n')
+        (self.repo / 'tests/untracked.php').write_text('<?php\n// Untracked test.\n')
+        manifest = self.repo / 'scripts/release-manifest.txt'
+        manifest.write_text(manifest.read_text() + 'includes/new-runtime.php\n')
+        (self.out / 'unrelated.zip').write_bytes(b'unrelated')
+
+        result = self.build('--local-test')
+        archive = self.out / 'CC_Woocommerce_JET_v.10.12.3.zip'
+        first = archive.read_bytes()
+        self.assertIn('Source: local working tree', result.stdout)
+        self.assertIn('SHA-256: ' + hashlib.sha256(first).hexdigest(), result.stdout)
+        self.assertEqual(sorted(p.name for p in self.out.iterdir()), [archive.name, 'unrelated.zip'])
+        with zipfile.ZipFile(archive) as zip_file:
+            self.assertEqual(zip_file.namelist(), ['jetcredit/' + name for name in sorted(MANIFEST + ['includes/new-runtime.php'])])
+            self.assertEqual(zip_file.read('jetcredit/includes/functions.php'), runtime.read_bytes())
+            self.assertIn(b'10.12.3', zip_file.read('jetcredit/jetcredit.php'))
+        self.build('--local-test')
+        self.assertEqual(first, archive.read_bytes())
+        runtime.write_text('<?php\n// Replaced same version.\n')
+        self.build('--local-test')
+        with zipfile.ZipFile(archive) as zip_file:
+            self.assertEqual(zip_file.read('jetcredit/includes/functions.php'), runtime.read_bytes())
+        self.assertEqual(git(self.repo, 'rev-parse', 'HEAD'), self.initial)
+
+    def test_local_validation_failure_preserves_last_valid_installer(self):
+        self.build('--local-test')
+        archive = next(self.out.glob('*.zip'))
+        original = archive.read_bytes()
+        version_files(self.repo, '10.12.3')
+        self.build('--local-test', success=False, env=self.zip_interceptor('corrupt'), preserve_output=True)
+        self.assertEqual(list(self.out.iterdir()), [archive])
+        self.assertEqual(archive.read_bytes(), original)
+
+    def test_local_symlink_file_and_directory_rejected(self):
+        target = self.repo / 'includes/functions.php'
+        outside = Path(self.temp.name) / 'external.php'
+        outside.write_bytes(target.read_bytes())
+        target.unlink()
+        target.symlink_to(outside)
+        self.build('--local-test', success=False)
+        target.unlink()
+        target.write_bytes(outside.read_bytes())
+        outside_dir = Path(self.temp.name) / 'external-includes'
+        target.parent.rename(outside_dir)
+        target.parent.symlink_to(outside_dir, target_is_directory=True)
+        self.build('--local-test', success=False)
+
+    def test_local_ignored_file_and_unsafe_manifest_path_rejected(self):
+        (self.repo / '.gitignore').write_text('/includes/local-config.php\n')
+        (self.repo / 'includes/local-config.php').write_text('<?php\n// Local configuration.\n')
+        manifest = self.repo / 'scripts/release-manifest.txt'
+        original = manifest.read_text()
+        manifest.write_text(original + 'includes/local-config.php\n')
+        self.assertIn('Ignored file listed', self.build('--local-test', success=False).stderr)
+        manifest.write_text(original + 'includes/../jetcredit.php\n')
+        self.assertIn('Unsafe manifest path', self.build('--local-test', success=False).stderr)
+
+    def test_local_ref_conflict_rejected(self):
+        self.build('--local-test', '--ref', 'HEAD', success=False)
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

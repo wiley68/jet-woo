@@ -1,6 +1,7 @@
 /* First generate: php tests/classic-form.php > /tmp/jet-classic-form.html */
 const fs = require('node:fs');
 const path = require('node:path');
+const sources = require('./source-paths.cjs');
 const assert = require('node:assert/strict');
 const { JSDOM } = require('jsdom');
 const { rules, quote } = require('./eur-js-fixtures.cjs');
@@ -10,7 +11,7 @@ async function until(condition) { const end = Date.now() + 3000; while (!conditi
 	const html = fs.readFileSync(process.env.JET_CLASSIC_HTML || '/tmp/jet-classic-form.html', 'utf8');
 	const dom = new JSDOM(html, { url: 'https://synthetic.example.test/', runScripts: 'outside-only' });
 	const w = dom.window;
-	w.eval(fs.readFileSync(path.resolve(__dirname, '../../../../wp-includes/js/jquery/jquery.min.js'), 'utf8'));
+	w.eval(fs.readFileSync(sources.jquery(), 'utf8'));
 	const $ = w.jQuery; const requests = [], checkouts = [];
 	let failure = false, defer = false, amount = 1000;
 	w.jet_checkout_js = { ajax_url: '/offline', rules, available: true };
@@ -25,7 +26,7 @@ async function until(condition) { const end = Date.now() + 3000; while (!conditi
 	w.eval(fs.readFileSync(path.resolve(__dirname, '../js/jetcredit_checkout.js'), 'utf8'));
 	await until(() => $('#jet_offer').val());
 	// Execute the installed WC submit gate against actual PHP-rendered gateway fields.
-	const wc = fs.readFileSync(path.resolve(__dirname, '../../woocommerce/assets/js/frontend/checkout.js'), 'utf8');
+	const wc = fs.readFileSync(sources.wc('assets/js/frontend/checkout.js'), 'utf8');
 	const marker = '\n\t\tsubmit: ';
 	const found = wc.indexOf(marker);
 	const start = found + marker.length;

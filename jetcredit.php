@@ -3,7 +3,7 @@
  * Plugin Name: ПБ Лични Финанси
  * Plugin URI: https://avalonbg.com/software/cc-woo.html
  * Description: Дава възможност на Вашите клиенти да закупуват стока на изплащане с ПБ Лични Финанси
- * Version: 2.0.2
+ * Version: 2.0.4
  * Author: Ilko Ivanov
  * Author URI: https://avalonbg.com
  * Text Domain: jetcredit
@@ -39,7 +39,7 @@ define( 'JET_PLUGIN_PATH', plugin_dir_path(__FILE__) );
 define( 'JET_IMAGES_URI', JET_PLUGIN_URL . 'images/' );
 define( 'JET_CSS_URI', JET_PLUGIN_URL . 'css/' );
 define( 'JET_JS_URI', JET_PLUGIN_URL . 'js/' );
-define( 'JET_VERSION', '2.0.2' );
+define( 'JET_VERSION', '2.0.4' );
 require_once JET_INCLUDES_DIR . '/jet-financial-rules.php';
 
 $jet_files = [
@@ -77,3 +77,9 @@ function jet_register_order_approval_payment_method_type() {
 	);
 }
 add_action( 'woocommerce_blocks_loaded', 'jet_register_order_approval_payment_method_type' );
+
+add_action( 'woocommerce_blocks_loaded', function () {
+	if ( interface_exists( 'Automattic\WooCommerce\Blocks\Integrations\IntegrationInterface' ) ) {
+		require_once JET_INCLUDES_DIR . '/jet-cart-blocks.php';
+	}
+} );

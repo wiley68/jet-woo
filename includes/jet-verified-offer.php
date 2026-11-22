@@ -116,17 +116,185 @@ function jet_calculate_source_financing( $source, $initial, $term, $card, $conte
 	if ( 1 !== (int) get_option( 'jet_status_in' ) || ( $card && 1 !== (int) get_option( 'jet_card_in' ) ) ) {
 		throw new Jet_Financial_Validation_Exception( 'financing_unavailable' );
 	}
+	if ( 'product' !== $context ) {
+		if ( ! in_array( $context, array( 'cart', 'checkout_classic', 'checkout_blocks' ), true ) ) {
+			throw new Jet_Financial_Validation_Exception( 'invalid_offer_context' );
+		}
+		$scheme = jet_check_basket_scheme( $source, $card ? 'jet_card' : 'jet', $term, $initial );
+		if ( ! $scheme['valid'] ) {
+			throw new Jet_Financial_Validation_Exception( $scheme['constraint'] ?? $scheme['reason'] );
+		}
+		// Basket offers always enforce every constraint, including the installment floor.
+		return $scheme['calculation'];
+	}
+	// Retain Product's selector and optional informational below-minimum preview.
 	$initial   = jet_financial_number( $initial );
 	$term      = jet_financial_positive_integer( $term );
 	$principal = (float) $source['amount'] - $initial;
-	$lists     = jet_financial_source_lists( $source );
-	$promo_id  = 'product' === $context ? $source['lines'][0]['product_id'] : $lists['jet_products'];
-	// Preserve explicit composite/global rules; never turn 42_43 into unrelated ID 4243.
-	$promo = jet_get_promo( $promo_id, $term, $principal );
+	$promo = jet_get_promo( $source['lines'][0]['product_id'], $term, $principal );
 	if ( ! $promo['jet_show_button'] ) {
 		throw new Jet_Financial_Validation_Exception( 'financing_unavailable' );
 	}
 	return jet_financial_calculation( $source['amount'], $initial, $term, $promo[ $card ? 'jet_purcent_card' : 'jet_purcent' ], $require_minimum_installment );
+}
+
+/**
+ * Check one basket scheme against an already authoritative EUR financial source.
+ *
+ * Calculate AJAX and signed-offer creation/verification reach this operation via
+ * jet_calculate_source_financing(). The signed context selects Product/Basket;
+ * the Product flow keeps its existing selector. Composite records are not deleted.
+ *
+ * @param array  $source  Source from jet_cart_financial_source()/jet_order_financial_source().
+ * @param string $channel Either 'jet' or 'jet_card'.
+ * @param mixed  $term    Exact requested term; this operation never substitutes it.
+ * @param mixed  $initial Downpayment in EUR, with the existing money precision.
+ * @return array Validity, reason, financial constraint code, normalized percent and calculation.
+ */
+function jet_check_basket_scheme( $source, $channel, $term, $initial = 0 ) {
+	$result = array( 'valid' => false, 'reason' => 'financial_constraint', 'constraint' => null, 'percent' => null, 'calculation' => null );
+	try {
+		if ( ! is_array( $source ) || ! isset( $source['amount'], $source['lines'] ) || ! is_array( $source['lines'] ) || empty( $source['lines'] ) ) {
+			throw new Jet_Financial_Validation_Exception( 'invalid_financial_source' );
+		}
+		if ( ! in_array( $channel, array( 'jet', 'jet_card' ), true ) ) {
+			throw new Jet_Financial_Validation_Exception( 'invalid_financing_scheme' );
+		}
+		jet_require_eur_context();
+		if ( 1 !== (int) get_option( 'jet_status_in' ) || ( 'jet_card' === $channel && 1 !== (int) get_option( 'jet_card_in' ) ) ) {
+			throw new Jet_Financial_Validation_Exception( 'financing_unavailable' );
+		}
+		$amount = jet_financial_money( $source['amount'] );
+		$initial = jet_financial_money( $initial );
+		$term = jet_financial_positive_integer( $term );
+		$principal = $amount - $initial;
+		if ( $amount <= 0 || $initial < 0 || $principal <= 0 ) {
+			throw new Jet_Financial_Validation_Exception( 'invalid_financial_amount' );
+		}
+		if ( ! in_array( $term, jet_allowed_financing_terms( $amount ), true ) ) {
+			throw new Jet_Financial_Validation_Exception( 'invalid_financing_term' );
+		}
+		$product_ids = array();
+		foreach ( $source['lines'] as $line ) {
+			if ( ! is_array( $line ) ) {
+				throw new Jet_Financial_Validation_Exception( 'invalid_financial_source' );
+			}
+			$product_ids[] = jet_financial_positive_integer( $line['product_id'] ?? null );
+			jet_financial_positive_integer( $line['quantity'] ?? null );
+		}
+		$percent = null;
+		$different = false;
+		foreach ( $product_ids as $product_id ) {
+			// Variations retain their parent product_id; never use a composite key here.
+			$promo = jet_get_promo( $product_id, $term, $principal );
+			if ( ! $promo['jet_show_button'] ) {
+				$result['reason'] = 'excluded';
+				return $result;
+			}
+			$value = jet_financial_number( $promo[ 'jet_card' === $channel ? 'jet_purcent_card' : 'jet_purcent' ] );
+			if ( $value < 0 ) {
+				throw new Jet_Financial_Validation_Exception( 'invalid_financial_amount' );
+			}
+			$current = number_format( $value, 2, '.', '' );
+			if ( null === $percent ) {
+				$percent = $current;
+			} elseif ( $percent !== $current ) {
+				$different = true;
+			}
+		}
+		if ( $different ) {
+			$result['reason'] = 'different_rates';
+			return $result;
+		}
+		$calculation = jet_financial_calculation( $amount, $initial, $term, $percent );
+		return array( 'valid' => true, 'reason' => 'valid', 'constraint' => null, 'percent' => $percent, 'calculation' => $calculation );
+	} catch ( Jet_Financial_Validation_Exception $error ) {
+		$result['constraint'] = $error->getMessage();
+		return $result;
+	}
+}
+
+/**
+ * Initial discovery only: prefer the supplied term, then ascending allowed terms.
+ * Reuse the caller's source without totals refresh, offers, claims or submissions.
+ * Inputs/result match jet_check_basket_scheme(); no_scheme retains the last constraint.
+ */
+function jet_resolve_initial_basket_scheme( $source, $channel, $initial_term, $initial = 0 ) {
+	$result = jet_check_basket_scheme( $source, $channel, $initial_term, $initial );
+	if ( $result['valid'] ) {
+		return $result;
+	}
+	try {
+		$terms = jet_allowed_financing_terms( is_array( $source ) ? ( $source['amount'] ?? null ) : null );
+	} catch ( Jet_Financial_Validation_Exception $error ) {
+		$result['reason'] = 'no_scheme';
+		return $result;
+	}
+	try {
+		$initial_term = jet_financial_positive_integer( $initial_term );
+	} catch ( Jet_Financial_Validation_Exception $error ) {
+		$initial_term = null;
+	}
+	foreach ( $terms as $term ) {
+		if ( $term === $initial_term ) {
+			continue;
+		}
+		$result = jet_check_basket_scheme( $source, $channel, $term, $initial );
+		if ( $result['valid'] ) {
+			return $result;
+		}
+	}
+	$result['reason'] = 'no_scheme';
+	return $result;
+}
+
+/**
+ * Server-only initial integration point for Cart, Checkout and future availability.
+ * Same arguments as jet_calculate_source_financing(); returns the resolver result.
+ * The caller supplies one authoritative source and its predetermined initial term.
+ * This never issues an offer or refreshes totals; normal recalculation stays exact.
+ */
+function jet_resolve_initial_source_financing( $source, $initial, $initial_term, $card, $context ) {
+	if ( ! in_array( $context, array( 'cart', 'checkout_classic', 'checkout_blocks' ), true ) ) {
+		throw new Jet_Financial_Validation_Exception( 'invalid_offer_context' );
+	}
+	return jet_resolve_initial_basket_scheme( $source, $card ? 'jet_card' : 'jet', $initial_term, $initial );
+}
+
+/** Fresh read-only availability/form context; never refresh totals or cache promotions. */
+function jet_checkout_initial_scheme( $card = false ) {
+	$source = jet_cart_financial_source();
+	$term = jet_initial_financing_term( $source['amount'], get_option( 'jet_vnoski_default' ) );
+	$scheme = jet_resolve_initial_source_financing( $source, 0, $term, $card, 'checkout_classic' );
+	$scheme['source'] = hash( 'sha256', wp_json_encode( $source ) );
+	return $scheme;
+}
+
+function jet_cart_source_fingerprint( $source ) {
+	return hash( 'sha256', wp_json_encode( $source ) );
+}
+
+/** Read-only Cart previews; the shared source is established once by the caller. */
+function jet_cart_initial_schemes( $source ) {
+	// Preview identity only: lets Cart distinguish a harmless DOM refresh from repricing.
+	$schemes = array( 'jet' => null, 'jet_card' => null, 'source' => jet_cart_source_fingerprint( $source ) );
+	$schemes['cart_hash'] = WC()->cart->get_cart_hash();
+	if ( 0 === (int) get_option( 'jet_cart_show' ) || 1 !== (int) get_option( 'jet_status_in' ) ) {
+		return $schemes;
+	}
+	$term = jet_initial_financing_term( $source['amount'], get_option( 'jet_vnoski_default' ) );
+	$schemes['jet'] = jet_resolve_initial_source_financing( $source, 0, $term, false, 'cart' );
+	if ( 1 === (int) get_option( 'jet_card_in' ) ) {
+		$schemes['jet_card'] = jet_resolve_initial_source_financing( $source, 0, $term, true, 'cart' );
+	}
+	// Match the existing AJAX/PHP display rounding, not JavaScript's toFixed ties.
+	foreach ( array( 'jet', 'jet_card' ) as $channel ) {
+		if ( empty( $schemes[$channel]['valid'] ) ) { continue; }
+		foreach ( $schemes[$channel]['calculation'] as $field => $value ) {
+			if ( 'jet_vnoski' !== $field ) { $schemes[$channel]['calculation'][$field] = number_format( $value, 2, '.', '' ); }
+		}
+	}
+	return $schemes;
 }
 
 /** Submission fields must come from the current request, never a prior financial session. */
@@ -236,13 +404,13 @@ function jet_ensure_offer_session() {
 	jet_offer_binding();
 }
 
-/** Issued on demand; no additional submission state or delivery lock is created. */
-function jet_create_verified_offer( $context, $selection, $initial, $term, $card = false, $submission_id = '' ) {
+/** The optional snapshot is built and checked by the server before signing a Cart Blocks offer. */
+function jet_create_verified_offer( $context, $selection, $initial, $term, $card = false, $submission_id = '', $source = null ) {
 	jet_require_eur_context();
 	if ( ! is_string( $submission_id ) || ( '' !== $submission_id && ! preg_match( '/^[a-f0-9]{16,64}$/D', $submission_id ) ) ) {
 		throw new Jet_Financial_Validation_Exception( 'invalid_submission_id' );
 	}
-	$source = jet_offer_source( $context, $selection );
+	$source = $source ?? jet_offer_source( $context, $selection );
 	$calculation = jet_calculate_source_financing( $source, $initial, $term, $card, $context );
 	$payload = array(
 		'version' => 1, 'currency' => 'EUR', 'context' => $context, 'card' => (bool) $card,

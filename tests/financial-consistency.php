@@ -117,7 +117,7 @@ $offline_cart_recalculate = function ( $cart ) { $cart->total = 999; $cart->item
 eur_expect( ! eur_success( eur_submit( 'cart' ), 'cart' ) && empty( $mails ) && 0 === $orders_created, 'Repriced cart reused stale offer.' );
 unset( $offline_cart_recalculate );
 
-// Inspect actual promotion SQL arguments: a mixed cart must not query product 4243.
+// Inspect actual promotion SQL arguments: each parent ID, never 4243 or 42_43.
 class JetPromoProbe extends JetEurDatabase {
 	public $keys = array();
 	public function get_row( $query, $format ) {
@@ -130,12 +130,12 @@ $source = jet_cart_financial_source(); $source['lines'][] = array_merge( $source
 foreach ( array( 'cart', 'checkout_classic', 'checkout_blocks' ) as $context ) {
 	foreach ( array( false, true ) as $card ) { jet_calculate_source_financing( $source, 0, 12, $card, $context ); }
 }
-eur_expect( array( '42_43' ) === array_unique( $wpdb->keys ), 'Mixed products were concatenated into an unrelated promotion ID.' );
+eur_expect( array( '42', '43' ) === array_values( array_unique( $wpdb->keys ) ), 'Basket promotion lookup did not use each individual parent ID.' );
 
 // Run the real installed Store API context/result/legacy classes against local gateways.
-require dirname( __DIR__, 2 ) . '/woocommerce/src/StoreApi/Payments/PaymentContext.php';
-require dirname( __DIR__, 2 ) . '/woocommerce/src/StoreApi/Payments/PaymentResult.php';
-require dirname( __DIR__, 2 ) . '/woocommerce/src/StoreApi/Legacy.php';
+require jet_test_source_file( 'wc', 'src/StoreApi/Payments/PaymentContext.php' );
+require jet_test_source_file( 'wc', 'src/StoreApi/Payments/PaymentResult.php' );
+require jet_test_source_file( 'wc', 'src/StoreApi/Legacy.php' );
 function esc_url_raw( $url ) { return $url; }
 foreach ( array( 'success', 'processing', 'bank_sent', 'uncertain' ) as $state ) {
 	foreach ( array( 'jetpayment', 'jetpaymentcard' ) as $method ) {

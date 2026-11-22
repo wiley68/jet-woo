@@ -103,6 +103,17 @@ function jet_register_offer_script() {
 	}
 }
 
+function jet_register_cart_script() {
+	jet_register_offer_script();
+	if ( ! wp_script_is( 'jet_cart_js', 'registered' ) ) {
+		wp_register_script( 'jet_cart_js', JET_JS_URI . '/jetcredit_cart.js', array( 'jquery', 'jet-offers' ), filemtime( JET_PLUGIN_DIR . '/js/jetcredit_cart.js' ), true );
+	}
+}
+
+function jet_enqueue_cart_style() {
+	wp_enqueue_style( 'jet_cart_styles', JET_CSS_URI . '/jetcredit_cart.css', array(), filemtime( JET_PLUGIN_DIR . '/css/jetcredit_cart.css' ), 'all' );
+}
+
 function jet_add_meta() {
 	global $post;
 	if ( is_product() || is_cart() || is_checkout() ) { jet_register_offer_script(); }
@@ -128,20 +139,9 @@ function jet_add_meta() {
 		);
 	}
 	if ( is_cart() ) {
-		wp_enqueue_style(
-			'jet_cart_styles',
-			JET_CSS_URI . '/jetcredit_cart.css',
-			array(),
-			filemtime(JET_PLUGIN_DIR . '/css/jetcredit_cart.css'),
-			'all'
-		);
-		wp_enqueue_script(
-			'jet_cart_js',
-			JET_JS_URI . '/jetcredit_cart.js',
-			array( 'jquery', 'jet-offers' ),
-			filemtime(JET_PLUGIN_DIR . '/js/jetcredit_cart.js'),
-			true
-		);
+		jet_enqueue_cart_style();
+		jet_register_cart_script();
+		wp_enqueue_script( 'jet_cart_js' );
 		wp_localize_script(
 			'jet_cart_js',
 			'jet_cart_js',
@@ -804,8 +804,6 @@ function jet_credit_button_cart() {
 		return null;
 	}
 
-	$jet_sign = 'евро';
-
 	$jet_initial_term_threshold = JET_INITIAL_TERM_THRESHOLD_EUR;
 
 	$_minprice = $jet_minimum;
@@ -813,35 +811,13 @@ function jet_credit_button_cart() {
 		return null;
 	}
 
-	$jet_gap = (int)get_option("jet_gap");
+	try {
+		$jet_initial_schemes = jet_cart_initial_schemes( jet_cart_financial_source() );
+	} catch ( Jet_Financial_Validation_Exception $error ) {
+		return null;
+	}
+
 	$jet_vnoski_default = get_option("jet_vnoski_default");
-	$jet_button_type = get_option( 'jet_button_type', 'standard' );
-	if ( ! in_array( $jet_button_type, array( 'standard', 'wide' ), true ) ) {
-		$jet_button_type = 'standard';
-	}
-	$jet_btn_text        = get_option( 'jet_btn_text', 'Купи на изплащане с' );
-	$jet_btn_text_card   = get_option( 'jet_btn_text_card', 'На вноски с твоята кредитна карта' );
-	$jet_btn_logo        = (int) get_option( 'jet_btn_logo', 1 );
-	$jet_btn_max_width   = (int) get_option( 'jet_btn_max_width', 570 );
-	$jet_btn_round       = (int) get_option( 'jet_btn_round', 16 );
-	$jet_btn_font        = (int) get_option( 'jet_btn_font', 14 );
-	if ( $jet_btn_max_width < 30 ) {
-		$jet_btn_max_width = 30;
-	} elseif ( $jet_btn_max_width > 1200 ) {
-		$jet_btn_max_width = 1200;
-	}
-	if ( $jet_btn_round < 0 ) {
-		$jet_btn_round = 0;
-	} elseif ( $jet_btn_round > 25 ) {
-		$jet_btn_round = 25;
-	}
-	if ( $jet_btn_font < 6 ) {
-		$jet_btn_font = 6;
-	} elseif ( $jet_btn_font > 36 ) {
-		$jet_btn_font = 36;
-	}
-	$jet_button_scheme_idx = Jet_Button_Schemes::normalize_index( get_option( 'jet_button_scheme', '0' ) );
-	$jet_wide_wrap_style   = Jet_Button_Schemes::wrap_inline_style( $jet_button_scheme_idx ) . sprintf( '--jet-wide-max-width:%dpx;--jet-wide-radius:%dpx;--jet-wide-font-size:%dpx;', $jet_btn_max_width, $jet_btn_round, $jet_btn_font );
 	if ($jet_price < $jet_initial_term_threshold) {
 		$jet_vnoski = '9';
 	} else {
@@ -849,21 +825,6 @@ function jet_credit_button_cart() {
 	}
 
 	$jet_card_in = (int)get_option("jet_card_in");
-	$is_vnoska = (int)get_option("jet_vnoska");
-
-	$jet_name = "";
-	$jet_lastname = "";
-	$jet_email = "";
-	$jet_phone = "";
-	if (function_exists("wp_get_current_user")) {
-		$jet_customer = wp_get_current_user();
-		$jet_name = $jet_customer->user_firstname;
-		$jet_lastname = $jet_customer->user_lastname;
-		$jet_email = $jet_customer->user_email;
-		$jet_user_id = $jet_customer->ID;
-		$jet_phone = get_user_meta($jet_user_id, 'phone_number', true);
-	}
-
 
 	$jet_products = '';
 	$jet_products_qt = '';
@@ -892,14 +853,55 @@ function jet_credit_button_cart() {
 	<input type="hidden" id="jet_products_qt" value="<?php echo $jet_products_qt; ?>" />
 	<input type="hidden" id="jet_products_pr" value="<?php echo $jet_products_pr; ?>" />
 	<input type="hidden" id="jet_products_vr" value="<?php echo $jet_products_vr; ?>" />
-	<div id="jet-product-button-container" style="padding-top:<?php echo $jet_gap; ?>px;">
+<?php
+	jet_render_cart_buttons( $jet_initial_schemes, $jet_card_in );
+	jet_render_cart_popup( $jet_vnoski );
+}
+
+/** Render the Cart buttons using a preview supplied by the caller. */
+function jet_render_cart_buttons( $jet_initial_schemes, $jet_card_in, $render_overlay = true ) {
+	$jet_sign = 'евро';
+	$jet_gap = (int)get_option("jet_gap");
+	$jet_button_type = get_option( 'jet_button_type', 'standard' );
+	if ( ! in_array( $jet_button_type, array( 'standard', 'wide' ), true ) ) {
+		$jet_button_type = 'standard';
+	}
+	$jet_btn_text        = get_option( 'jet_btn_text', 'Купи на изплащане с' );
+	$jet_btn_text_card   = get_option( 'jet_btn_text_card', 'На вноски с твоята кредитна карта' );
+	$jet_btn_logo        = (int) get_option( 'jet_btn_logo', 1 );
+	$jet_btn_max_width   = (int) get_option( 'jet_btn_max_width', 570 );
+	$jet_btn_round       = (int) get_option( 'jet_btn_round', 16 );
+	$jet_btn_font        = (int) get_option( 'jet_btn_font', 14 );
+	if ( $jet_btn_max_width < 30 ) {
+		$jet_btn_max_width = 30;
+	} elseif ( $jet_btn_max_width > 1200 ) {
+		$jet_btn_max_width = 1200;
+	}
+	if ( $jet_btn_round < 0 ) {
+		$jet_btn_round = 0;
+	} elseif ( $jet_btn_round > 25 ) {
+		$jet_btn_round = 25;
+	}
+	if ( $jet_btn_font < 6 ) {
+		$jet_btn_font = 6;
+	} elseif ( $jet_btn_font > 36 ) {
+		$jet_btn_font = 36;
+	}
+	$jet_button_scheme_idx = Jet_Button_Schemes::normalize_index( get_option( 'jet_button_scheme', '0' ) );
+	$jet_wide_wrap_style   = Jet_Button_Schemes::wrap_inline_style( $jet_button_scheme_idx ) . sprintf( '--jet-wide-max-width:%dpx;--jet-wide-radius:%dpx;--jet-wide-font-size:%dpx;', $jet_btn_max_width, $jet_btn_round, $jet_btn_font );
+	$is_vnoska = (int)get_option("jet_vnoska");
+	?>
+	<div id="jet-product-button-container" data-jet-cart-schemes="<?php echo esc_attr( wp_json_encode( $jet_initial_schemes ) ); ?>" style="padding-top:<?php echo $jet_gap; ?>px;">
+<?php if ( $render_overlay ) { ?>
 		<div id="jet_alert_overlay" class="jet_alert_overlay"></div>
+<?php } ?>
 		<div id="jet_alert_box"></div>
 		<?php if ( 'wide' === $jet_button_type ) { ?>
 			<div class="jet_wide_button_wrap" style="<?php echo esc_attr( $jet_wide_wrap_style ); ?>">
 				<button
 					type="button"
 					id="btn_jet"
+					data-jet-cart-channel="jet" <?php echo ! empty( $jet_initial_schemes['jet']['valid'] ) ? '' : 'hidden'; ?>
 					class="jet_wide_button"
 				>
 					<div class="jet_wide_button_head">
@@ -911,7 +913,7 @@ function jet_credit_button_cart() {
 					<?php if (1 === (int) $is_vnoska) { ?>
 						<div class="jet_wide_button_text">
 
-								<span id="jet_vnoski_text"></span> x <span id="jet_vnoska"></span> <?php echo $jet_sign; ?>
+								<span id="jet_vnoski_text"><?php echo esc_html( $jet_initial_schemes['jet']['calculation']['jet_vnoski'] ?? '' ); ?></span> x <span id="jet_vnoska"><?php echo isset( $jet_initial_schemes['jet']['calculation'] ) ? number_format( $jet_initial_schemes['jet']['calculation']['jet_vnoska'], 2, '.', '' ) : ''; ?></span> <?php echo $jet_sign; ?>
 
 						</div>
 					<?php } ?>
@@ -920,6 +922,7 @@ function jet_credit_button_cart() {
 					<button
 						type="button"
 						id="btn_jet_card"
+						data-jet-cart-channel="jet_card" <?php echo ! empty( $jet_initial_schemes['jet_card']['valid'] ) ? '' : 'hidden'; ?>
 						class="jet_wide_button"
 					>
 						<div class="jet_wide_button_head">
@@ -931,7 +934,7 @@ function jet_credit_button_cart() {
 						<?php if (1 === (int) $is_vnoska) { ?>
 							<div class="jet_wide_button_text">
 
-									<span id="jet_vnoski_text_card"></span> x <span id="jet_vnoska_card"></span> <?php echo $jet_sign; ?>
+									<span id="jet_vnoski_text_card"><?php echo esc_html( $jet_initial_schemes['jet_card']['calculation']['jet_vnoski'] ?? '' ); ?></span> x <span id="jet_vnoska_card"><?php echo isset( $jet_initial_schemes['jet_card']['calculation'] ) ? number_format( $jet_initial_schemes['jet_card']['calculation']['jet_vnoska'], 2, '.', '' ) : ''; ?></span> <?php echo $jet_sign; ?>
 
 							</div>
 						<?php } ?>
@@ -939,7 +942,7 @@ function jet_credit_button_cart() {
 				<?php } ?>
 			</div>
 		<?php } else { ?>
-			<table class="jet_table_img">
+			<table class="jet_table_img" data-jet-cart-channel="jet" <?php echo ! empty( $jet_initial_schemes['jet']['valid'] ) ? '' : 'hidden'; ?>>
 				<tr>
 					<td class="jet_button_table">
 						<img
@@ -955,14 +958,14 @@ function jet_credit_button_cart() {
 				<tr>
 					<td class="jet_button_table">
 
-							<p><span id="jet_vnoski_text"></span> x <span id="jet_vnoska"></span> <?php echo $jet_sign; ?></p>
+							<p><span id="jet_vnoski_text"><?php echo esc_html( $jet_initial_schemes['jet']['calculation']['jet_vnoski'] ?? '' ); ?></span> x <span id="jet_vnoska"><?php echo isset( $jet_initial_schemes['jet']['calculation'] ) ? number_format( $jet_initial_schemes['jet']['calculation']['jet_vnoska'], 2, '.', '' ) : ''; ?></span> <?php echo $jet_sign; ?></p>
 
 					</td>
 				</tr>
 				<?php } ?>
 			</table>
 			<?php if ($jet_card_in == 1) { ?>
-				<table class="jet_table_img">
+				<table class="jet_table_img" data-jet-cart-channel="jet_card" <?php echo ! empty( $jet_initial_schemes['jet_card']['valid'] ) ? '' : 'hidden'; ?>>
 					<tr>
 						<td class="jet_button_table">
 							<img
@@ -978,7 +981,7 @@ function jet_credit_button_cart() {
 					<tr>
 						<td class="jet_button_table">
 
-								<p><span id="jet_vnoski_text_card"></span> x <span id="jet_vnoska_card"></span> <?php echo $jet_sign; ?></p>
+								<p><span id="jet_vnoski_text_card"><?php echo esc_html( $jet_initial_schemes['jet_card']['calculation']['jet_vnoski'] ?? '' ); ?></span> x <span id="jet_vnoska_card"><?php echo isset( $jet_initial_schemes['jet_card']['calculation'] ) ? number_format( $jet_initial_schemes['jet_card']['calculation']['jet_vnoska'], 2, '.', '' ) : ''; ?></span> <?php echo $jet_sign; ?></p>
 
 						</td>
 					</tr>
@@ -988,7 +991,26 @@ function jet_credit_button_cart() {
 		<?php } ?>
 	</div>
 
-	<div id="jet-product-popup-container" class="modalpayment_jet">
+<?php
+}
+
+/** Render the popup for the active Cart UI, independently of its buttons. */
+function jet_render_cart_popup( $jet_vnoski, $is_blocks = false ) {
+	$jet_sign = 'евро';
+	$jet_name = "";
+	$jet_lastname = "";
+	$jet_email = "";
+	$jet_phone = "";
+	if (function_exists("wp_get_current_user")) {
+		$jet_customer = wp_get_current_user();
+		$jet_name = $jet_customer->user_firstname;
+		$jet_lastname = $jet_customer->user_lastname;
+		$jet_email = $jet_customer->user_email;
+		$jet_user_id = $jet_customer->ID;
+		$jet_phone = get_user_meta($jet_user_id, 'phone_number', true);
+	}
+	?>
+	<div id="jet-product-popup-container" class="modalpayment_jet"<?php if ( $is_blocks ) { ?> data-jet-cart-blocks<?php } ?>>
 		<div class="modalpayment-content_jet">
 			<div id="jet_body">
 				<div class="jet_PopUp_Detailed_v1">

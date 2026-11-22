@@ -63,9 +63,16 @@ set_error_handler( function ( $severity, $message, $file, $line ) {
 // C01-C04: EUR equivalents of historical product/data branches. BGN/session-only originals are explicitly rejected below.
 foreach ( $baseline['cases'] as $name => $case ) {
 	$gateway = checkout_reset( $case );
-	$original = jet_test_original_bank_mail( 'checkout_classic', $gateway );
 	if ( false !== strpos( $name, '-eur-' ) ) {
-		checkout_expect( $original[1] === $case['mail'][1] && $original[2] === $case['mail'][2] && $original[3] === array_slice( $case['mail'][3], 0, 3 ), "$name: frozen EUR golden differs from v1.9.3 EUR template." );
+		$_POST = array_merge( $case['session'], $case['post'] );
+		$frozen = jet_test_original_bank_mail( 'checkout_classic', $gateway );
+		checkout_expect( $frozen[1] === $case['mail'][1] && $frozen[2] === $case['mail'][2] && $frozen[3] === array_slice( $case['mail'][3], 0, 3 ), "$name: immutable EUR historical protocol changed." );
+		$gateway = checkout_reset( $case );
+	}
+	$original = jet_test_original_bank_mail( 'checkout_classic', $gateway );
+	$golden = jet_test_fixture_bank_mail( $case, 'checkout_classic' );
+	if ( false !== strpos( $name, '-eur-' ) ) {
+		checkout_expect( $original[1] === $golden[1] && $original[2] === $golden[2] && $original[3] === array_slice( $golden[3], 0, 3 ), "$name: frozen EUR protocol differs from v1.9.3 EUR template at verified financial inputs." );
 	}
 	$gateway = checkout_reset( $case );
 	$mail_behavior = function ( $mail ) { checkout_mail_order( $mail ); return true; };

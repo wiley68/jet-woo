@@ -146,6 +146,7 @@ function wp_send_json( $value ) { throw new JetEurResponse( $value ); }
 function check_ajax_referer( ...$args ) { if ( 'valid' !== ( $_POST['security'] ?? '' ) ) { throw new Jet_Financial_Validation_Exception( 'bad_nonce' ); } }
 function get_woocommerce_currency() { return $GLOBALS['effective_currency']; }
 function sanitize_text_field( $value ) { return trim( strip_tags( (string) $value ) ); }
+function esc_attr( $value ) { return htmlspecialchars( (string) $value, ENT_QUOTES, 'UTF-8' ); }
 function sanitize_email( $value ) { return filter_var( $value, FILTER_SANITIZE_EMAIL ); }
 function absint( $value ) { return abs( (int) $value ); }
 function is_email( $value ) { return filter_var( $value, FILTER_VALIDATE_EMAIL ); }

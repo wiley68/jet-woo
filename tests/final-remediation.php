@@ -29,7 +29,8 @@ namespace {
 	define( 'ARRAY_A', 'ARRAY_A' );
 	define( 'OBJECT', 'OBJECT' );
 	function wp_normalize_path( $path ) { return str_replace( '\\', '/', $path ); }
-	require dirname( __DIR__, 4 ) . '/wp-includes/plugin.php';
+	require_once __DIR__ . '/source-paths.php';
+	require jet_test_source_file( 'wp', 'wp-includes/plugin.php' );
 	$wp_plugin_paths = array();
 	$options = array( 'active_plugins' => array( 'woocommerce/woocommerce.php' ), 'jet_count' => 42, 'jet_email' => 'bank@example.test',
 		'woocommerce_jetpayment_settings' => array( 'instructions' => 'Standard instructions' ), 'woocommerce_jetpaymentcard_settings' => array( 'instructions' => 'Card instructions' ) );
@@ -68,13 +69,14 @@ namespace {
 	$checks = 0;
 	function verify( $value, $message ) { ++$GLOBALS['checks']; if ( ! $value ) { throw new \RuntimeException( $message ); } }
 	require dirname( __DIR__ ) . '/jetcredit.php';
-	verify( false === has_action( 'deactivate_jetcredit/jetcredit.php' ), 'Destructive deactivation still registered.' );
+	$plugin = plugin_basename( dirname( __DIR__ ) . '/jetcredit.php' );
+	verify( false === has_action( 'deactivate_' . $plugin ), 'Destructive deactivation still registered.' );
 	verify( ! function_exists( 'jet_remove_tables' ), 'Unused destructive helper retained.' );
-	do_action( 'activate_jetcredit/jetcredit.php' );
+	do_action( 'activate_' . $plugin );
 	verify( 1 === $wpdb->creates && isset( $wpdb->tables['offline_jet_kop'] ), 'Activation did not create the missing table.' );
 	$wpdb->tables['offline_jet_kop'] = array( (object) array( 'id' => 7, 'jet_product_id' => '*', 'jet_product_percent' => 0 ) );
 	$before = serialize( array( $wpdb->tables, $options ) );
-	do_action( 'deactivate_jetcredit/jetcredit.php' ); do_action( 'activate_jetcredit/jetcredit.php' );
+	do_action( 'deactivate_' . $plugin ); do_action( 'activate_' . $plugin );
 	verify( $before === serialize( array( $wpdb->tables, $options ) ) && 1 === $wpdb->creates, 'Reactivation lost promotion data or settings.' );
 	verify( 10 === has_action( 'before_woocommerce_init', 'jet_declare_cart_checkout_blocks_compatibility' ), 'Compatibility hook moved.' );
 	do_action( 'before_woocommerce_init' );

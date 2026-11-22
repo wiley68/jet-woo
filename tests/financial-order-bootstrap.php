@@ -1,5 +1,6 @@
 <?php
 /** In-memory order persistence and isolated execution of installed WC checkout-copy methods. */
+require_once __DIR__ . '/source-paths.php';
 class ProductType { const VARIATION = 'variation'; }
 class ProductTaxStatus { const TAXABLE = 'taxable'; const NONE = 'none'; }
 class JetOfflineCustomer { public function get_is_vat_exempt() { return $GLOBALS['offline_vat_exempt'] ?? false; } }
@@ -104,7 +105,7 @@ function wc_get_container() { return new class { public function get( $name ) { 
 // Execute installed core copying code, rather than a test implementation of its
 // financial behavior. Only data objects, persistence, hooks and transports are doubles.
 function jet_offline_checkout_method( $name ) {
-	$path = dirname( __DIR__, 2 ) . '/woocommerce/includes/class-wc-checkout.php';
+	$path = jet_test_source_file( 'wc', 'includes/class-wc-checkout.php' );
 	$tokens = token_get_all( file_get_contents( $path ) ); $capture = false; $depth = 0; $body = '';
 	foreach ( $tokens as $i => $token ) {
 		if ( is_array( $token ) && T_FUNCTION === $token[0] ) {

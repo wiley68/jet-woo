@@ -114,12 +114,21 @@ class Jet_Card_Payment_Gateway extends WC_Payment_Gateway {
 					return false;
 				}
 			}
-			return true;
 		}
-		return true;
+		try {
+			return jet_checkout_initial_scheme( true )['valid'];
+		} catch ( Jet_Financial_Validation_Exception $error ) {
+			return false;
+		}
 	}
 
 	public function payment_fields() {
+		try {
+			$jet_initial_scheme = jet_checkout_initial_scheme( true );
+			if ( ! $jet_initial_scheme['valid'] ) { return; }
+		} catch ( Jet_Financial_Validation_Exception $error ) {
+			return;
+		}
 		if ( $description = $this->get_description() ) {
 			echo wpautop( wptexturize( $description ) );
 		}
@@ -129,13 +138,7 @@ class Jet_Card_Payment_Gateway extends WC_Payment_Gateway {
 
 		$jet_card_sign = 'евро';
 
-		$jet_card_initial_term_threshold = JET_INITIAL_TERM_THRESHOLD_EUR;
-		$jet_card_vnoski_default = get_option("jet_vnoski_default");
-		if ($jet_card_price < $jet_card_initial_term_threshold) {
-			$jet_card_vnoski = '9';
-		} else {
-			$jet_card_vnoski = $jet_card_vnoski_default;
-		}
+		$jet_card_vnoski = $jet_initial_scheme['calculation']['jet_vnoski'];
 		$jet_card_products = '';
 		$jet_card_products_qt = '';
 		$jet_card_products_pr = '';
@@ -165,7 +168,7 @@ class Jet_Card_Payment_Gateway extends WC_Payment_Gateway {
 		<input type="hidden" id="jet_card_products_vr" name="jet_card_products_vr" value="<?php echo $jet_card_products_vr; ?>" />
 		<input type="hidden" id="jet_card_offer" name="jet_card_offer" value="" />
 		<input type="hidden" id="jet_card_context" name="jet_card_context" value="checkout_classic" />
-		<div id="jet_panel_card" class="jet_panel">
+		<div id="jet_panel_card" class="jet_panel" data-jet-initial-term="<?php echo esc_attr( $jet_initial_scheme['calculation']['jet_vnoski'] ); ?>" data-jet-checkout-source="<?php echo esc_attr( $jet_initial_scheme['source'] ); ?>">
 			<div class="jet_row jet_row_parva">
 				<div class="jet_column_left">
 					Първоначална вноска (<?php echo $jet_card_sign; ?>)

@@ -2,6 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const sources = require('./source-paths.cjs');
 const { JSDOM, VirtualConsole } = require('jsdom');
 const { rules, quote } = require('./eur-js-fixtures.cjs');
 
@@ -32,7 +33,7 @@ const { rules, quote } = require('./eur-js-fixtures.cjs');
 					<button id="close_jetcredit">Cancel</button><button id="back2_jetcredit">Back</button>
 				</div>
 				<input id="jet_price" value="1000"><input id="jet_product_id" value="42">
-				<input id="jet_parva" value="0"><input id="jet_vnoski" value="12">
+				<input id="jet_parva" value="0">${cart ? '<select id="jet_vnoski"><option value="12" selected>12</option></select>' : '<input id="jet_vnoski" value="12">'}
 				<input id="jet_products" value="42_43"><input id="jet_products_qt" value="2_1">
 				<input id="jet_products_pr" value="500.00_250.00"><input id="jet_products_vr" value="0_77">
 				<span id="jet_priceall">1000</span><span id="jet_vnoska_popup">90</span>
@@ -42,7 +43,7 @@ const { rules, quote } = require('./eur-js-fixtures.cjs');
 	const { window } = dom;
 	const { document } = window;
 	window.console.error = () => {};
-	window.eval(fs.readFileSync(process.env.JET_TEST_JQUERY || path.resolve(__dirname, '../../../../wp-includes/js/jquery/jquery.min.js'), 'utf8'));
+	window.eval(fs.readFileSync(sources.jquery(), 'utf8'));
 	const $ = window.jQuery;
 	window.jet_js = { ajax_url: '/wp-admin/admin-ajax.php', nonce: 'valid', rules, available: true };
 	window.jet_cart_js = window.jet_js;
@@ -57,7 +58,9 @@ const { rules, quote } = require('./eur-js-fixtures.cjs');
 		}
 		calculateRequests++;
 		return $.Deferred().resolve(options.data.action === 'jet_get_nonce'
-			? { success: true, data: { nonce: 'valid' } } : quote(options.data)).promise();
+			? { success: true, data: { nonce: 'valid' } } : options.data.jet_cart_discovery
+				? { success: 'success', jet_schemes: { source: 'synthetic-cart', jet: { valid: true, calculation: { jet_vnoski: 12, jet_vnoska: 100, jet_priceall: 1000 } }, jet_card: null } }
+				: quote(options.data)).promise();
 	};
 	const source = fs.readFileSync(path.resolve(__dirname, cart ? '../js/jetcredit_cart.js' : '../js/jetcredit_product.js'), 'utf8');
 	window.eval(fs.readFileSync(path.resolve(__dirname, '../js/jetcredit_offers.js'), 'utf8'));
@@ -78,6 +81,13 @@ const { rules, quote } = require('./eur-js-fixtures.cjs');
 	const updateNotice = async () => {
 		document.querySelector('.woocommerce-notices-wrapper').appendChild(document.createTextNode('Updated'));
 		await new Promise((resolve) => window.setTimeout(resolve, 0));
+		if (cart) {
+			const deadline = Date.now() + 3000;
+			while ($('#btn_jet').prop('hidden')) {
+				if (Date.now() > deadline) throw new Error('Cart discovery did not finish after refresh');
+				await new Promise(resolve => window.setTimeout(resolve, 5));
+			}
+		}
 	};
 	if (cart) {
 		for (let i = 0; i < 5; i++) await updateNotice();

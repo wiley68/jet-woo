@@ -1,5 +1,24 @@
 @import url('./jetcredit_fonts.css');
 
+[data-jet-cart-channel][hidden] {
+	display: none !important;
+}
+
+#jet_cart_scheme_dialog {
+	z-index: 2147483647 !important;
+	width: 420px !important;
+	max-width: calc(100vw - 32px) !important;
+	max-height: calc(100vh - 32px);
+	box-sizing: border-box !important;
+	overflow: auto;
+	font-family: 'Roboto Condensed', sans-serif;
+}
+
+#jet_cart_scheme_dialog h3 {
+	margin: 0 0 16px;
+	font-size: 20px;
+}
+
 #jet-product-button-container {
 	width: 100% !important;
 	max-width: 100% !important;

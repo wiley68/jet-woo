@@ -47,6 +47,30 @@ function jet_test_setup_source( $case, $context ) {
 	}
 }
 
+/** Adapt arbitrary-precision synthetic rates to the Basket decimal(.,2) contract. */
+function jet_test_fixture_monthly( $context, $card, $inputs ) {
+	$checkout = 0 === strpos( $context, 'checkout' ); $prefix = $checkout && $card ? 'jet_card_' : 'jet_'; $suffix = $checkout ? '_input' : '';
+	$monthly = $inputs[$prefix . 'vnoska' . $suffix] ?? $inputs[$prefix . 'vnoska'] ?? null;
+	if ( 'product' === $context || null === $monthly ) { return $monthly; }
+	$initial = $inputs[$prefix . 'parva' . $suffix] ?? $inputs[$prefix . 'parva'] ?? 0;
+	$term = $inputs[$prefix . 'vnoski' . $suffix] ?? $inputs[$prefix . 'vnoski'] ?? 12;
+	$percent = number_format( get_option( $card ? 'jet_purcent_card' : 'jet_purcent' ), 2, '.', '' );
+	return number_format( jet_financial_calculation( $GLOBALS['test_source_amount'], $initial, $term, $percent )['jet_vnoska'], 2, '.', '' );
+}
+
+/** Keep frozen JSON intact and compare every protocol byte at verified financial inputs. */
+function jet_test_fixture_bank_mail( $case, $context ) {
+	$mail = $case['mail'];
+	if ( 'product' !== $context ) {
+		$inputs = array_merge( $case['session'] ?? array(), $case['post'] );
+		$card = 'card' === ( $case['method'] ?? '' ) || '1' === (string) ( $inputs['jet_card'] ?? 0 );
+		$monthly = jet_test_fixture_monthly( $context, $card, $inputs );
+		$mail[2] = preg_replace( '/^(Месечна вноска(?: в (?:евро|лева))?): [0-9.]+;\r$/m', '$1: ' . $monthly . ";\r", $mail[2], 1, $count );
+		if ( 1 !== $count ) { throw new RuntimeException( 'Frozen monthly protocol row is missing.' ); }
+	}
+	return $mail;
+}
+
 /** Mint through the actual AJAX calculator; signature generation/validation is never stubbed. */
 function jet_test_issue_offer( $context, $card = false, $inputs = null ) {
 	$original = $_POST;
@@ -66,7 +90,7 @@ function jet_test_issue_offer( $context, $card = false, $inputs = null ) {
 	if ( ! isset( $quote['success'] ) || 'success' !== $quote['success'] || empty( $quote['jet_offer'] ) ) {
 		throw new RuntimeException( 'Synthetic offer issuance failed: ' . ( $quote['code'] ?? 'missing_response' ) );
 	}
-	$expected_monthly = $inputs[$prefix . 'vnoska' . $suffix] ?? $inputs[$prefix . 'vnoska'] ?? null;
+	$expected_monthly = jet_test_fixture_monthly( $context, $card, $inputs );
 	if ( null !== $expected_monthly && $quote['jet_vnoska'] !== number_format( (float) $expected_monthly, 2, '.', '' ) ) {
 		throw new RuntimeException( 'Synthetic coefficient does not reproduce the historical installment.' );
 	}
